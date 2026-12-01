@@ -985,7 +985,7 @@ function viewPeople() {
     <label for="nRole">Role</label><select id="nRole" class="f">${ROLES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
     <label for="nAdmin">Admin</label><label class="small checkcell"><input id="nAdmin" type="checkbox"> Can manage people and see admin tabs (schedulers, chiefs and the PD always are)</label>
     <label for="nPrac">Practice only</label><label class="small checkcell"><input id="nPrac" type="checkbox"> Signs in to a private practice copy with a walkthrough; can't touch real data. You can untick it later.</label>
-    <label for="nSend">Setup link</label><label class="small checkcell"><input type="checkbox" id="nSend" checked> Email it to them so they pick a username and password (untick to copy the link and text it instead)</label></div>
+    <label for="nSend">Setup link</label><label class="small checkcell"><input type="checkbox" id="nSend"> Email it from Supabase instead (hospital email scanners often use these up before the person clicks — copying the link and texting it is more reliable)</label></div>
     <div class="row" style="margin-top:10px"><button class="btn primary" id="nAdd">Add person</button></div>
     <div id="linkOut" class="small" style="margin-top:8px;word-break:break-all"></div></div>
   ${rosterPanel()}`;

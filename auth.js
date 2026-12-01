@@ -136,9 +136,29 @@
     window.startScheduler({ sb, user, profile, ref, settings: setQ.data, months: monQ.data || [], versions: verQ.data || [], logs: logQ.data || [] });
   }
 
-  if (linkError) return showLogin('That link didn’t work (' + linkError.replace(/\+/g, ' ') + '). Ask an admin for a new one.');
+  if (linkError) return showLogin('That link didn’t work (' + linkError.replace(/\+/g, ' ') + '). Links work once and expire after a day — ask an admin for a new one (People tab → Link).');
   // A setup/reset link carries a sign-in for its account. If someone else is already signed in in this browser,
   // opening it would sign them out in every tab (that's what broke the admin session during testing), so ask first.
+  // New-style setup link: #setup=<token hash>&t=invite|recovery. Nothing is used up until the person clicks the button,
+  // so email/Messages link previews and Outlook's link scanner can't burn it first.
+  const setupHash = params.get('setup');
+  if (setupHash) {
+    const t = params.get('t') === 'invite' ? 'invite' : 'recovery';
+    const { data: { session: here } } = await sb.auth.getSession();
+    history.replaceState(null, '', location.pathname);
+    card(`<p><b>Set up your scheduler account</b></p>
+      ${here ? `<p class="small">You’re signed in here as <b>${esc(here.user.email || 'someone')}</b>. Continuing signs that account out in this browser — if this link isn’t for you, use a <b>private window</b> instead.</p>` : '<p class="small">Tap below to pick your username and password.</p>'}
+      <div class="row" style="gap:8px;margin-top:10px"><button class="btn primary" id="go">Set up my account</button>${here ? '<button class="btn" id="stay">Stay signed in as me</button>' : ''}</div>`);
+    if (here) document.getElementById('stay').onclick = () => { location.hash = '#schedule'; location.reload(); };
+    document.getElementById('go').onclick = async () => {
+      document.getElementById('go').disabled = true;
+      if (here) await sb.auth.signOut({ scope: 'local' });
+      const { error } = await sb.auth.verifyOtp({ token_hash: setupHash, type: t === 'invite' ? 'invite' : 'recovery' });
+      if (error) return showLogin('That link has already been used or has expired. Ask an admin for a new one (People tab → Link).');
+      return showSetPassword(t === 'invite');
+    };
+    return;
+  }
   const linkTok = params.get('access_token'), linkRef = params.get('refresh_token');
   if (linkTok && linkRef) {
     const { data: { session: here } } = await sb.auth.getSession();

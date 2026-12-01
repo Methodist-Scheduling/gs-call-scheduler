@@ -16,6 +16,9 @@ Deno.serve(async (req) => {
     if (!me?.active || !me?.is_admin || me?.practice_only) return json({ error: 'Only admins can manage accounts.' }, 403);
     const body = await req.json();
     const site = body.redirectTo || req.headers.get('origin') || Deno.env.get('SITE_URL') || '';
+    // Setup links open a page with a "Set up my account" button; the one-time token is used only when the person clicks.
+    // (Opening the raw Supabase link used the token right away, so link previews in Messages/Outlook burned it.)
+    const setupLink = (hash: string, t: string) => `${site.replace(/\/$/, '')}/#setup=${encodeURIComponent(hash)}&t=${t}`;
     const log = (text: string) => admin.from('activity_log').insert({ user_id: me.id, text: `${me.display_name} (admin): ${text}` });
 
     if (body.action === 'list') {
@@ -41,7 +44,7 @@ Deno.serve(async (req) => {
         if (error) return json({ error: error.message }, 400); userId = data.user.id;
       } else {
         const { data, error } = await admin.auth.admin.generateLink({ type: 'invite', email, options: { redirectTo: site } });
-        if (error) return json({ error: error.message }, 400); userId = data.user.id; link = data.properties.action_link;
+        if (error) return json({ error: error.message }, 400); userId = data.user.id; link = setupLink(data.properties.hashed_token, 'invite');
       }
       const { error: pe } = await admin.from('profiles').insert({ id: userId, username, display_name: String(body.display_name).trim(), role: body.role, is_admin: !!body.is_admin, practice_only: !!body.practice_only, roster_name: body.roster_name ? String(body.roster_name).trim() : null });
       if (pe) return json({ error: pe.message }, 400);
@@ -80,7 +83,7 @@ Deno.serve(async (req) => {
       const type = 'recovery'; // works for anyone, set up or not (an invite link can't be re-made for an existing account); the app then asks for whatever's missing
       const { data, error } = await admin.auth.admin.generateLink({ type, email: u.user.email, options: { redirectTo: site } });
       if (error) return json({ error: error.message }, 400);
-      return json({ link: data.properties.action_link });
+      return json({ link: setupLink(data.properties.hashed_token, 'recovery') });
     }
     return json({ error: 'Unknown action.' }, 400);
   } catch (e) { return json({ error: String((e as Error).message || e) }, 500); }
