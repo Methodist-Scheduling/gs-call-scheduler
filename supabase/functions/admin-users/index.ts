@@ -25,7 +25,9 @@ Deno.serve(async (req) => {
       const { data: profiles } = await admin.from('profiles').select('*').order('display_name');
       const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 });
       const byId = Object.fromEntries((list?.users || []).map((u) => [u.id, u]));
-      return json({ users: (profiles || []).map((p) => ({ ...p, email: byId[p.id]?.email, confirmed: !!byId[p.id]?.last_sign_in_at })) });
+      // "confirmed" = finished setup: has a password AND a username (a setup link signs people in before they pick either)
+      const { data: ss } = await admin.rpc('setup_status'); const pw = Object.fromEntries((ss || []).map((r: any) => [r.id, r.has_password]));
+      return json({ users: (profiles || []).map((p) => ({ ...p, email: byId[p.id]?.email, has_password: !!pw[p.id], confirmed: !!pw[p.id] && !!p.username })) });
     }
 
     if (body.action === 'create') {
@@ -83,7 +85,9 @@ Deno.serve(async (req) => {
       const type = 'recovery'; // works for anyone, set up or not (an invite link can't be re-made for an existing account); the app then asks for whatever's missing
       const { data, error } = await admin.auth.admin.generateLink({ type, email: u.user.email, options: { redirectTo: site } });
       if (error) return json({ error: error.message }, 400);
-      return json({ link: setupLink(data.properties.hashed_token, 'recovery') });
+      const { data: pr } = await admin.from('profiles').select('username').eq('id', body.id).maybeSingle();
+      const { data: ss } = await admin.rpc('setup_status'); const done = !!pr?.username && !!(ss || []).find((r: any) => r.id === body.id)?.has_password;
+      return json({ link: setupLink(data.properties.hashed_token, 'recovery') + (done ? '' : '&new=1') });
     }
     return json({ error: 'Unknown action.' }, 400);
   } catch (e) { return json({ error: String((e as Error).message || e) }, 500); }

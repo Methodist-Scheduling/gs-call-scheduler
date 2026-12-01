@@ -526,12 +526,15 @@ let IMPROVE = [];
 function modal(html, onWire) { const ov = document.createElement('div'); ov.className = 'modal-ov'; ov.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`; document.body.appendChild(ov);
   const close = () => { ov.remove(); document.removeEventListener('keydown', k_); }; const k_ = e => { if (e.key === 'Escape') close(); };
   ov.onclick = e => { if (e.target === ov) close(); }; document.addEventListener('keydown', k_); ov.querySelectorAll('[data-close]').forEach(b => b.onclick = close); if (onWire) onWire(ov, close); highlightMe(ov); return ov; }
-function askRebuild(k) {
-  S.M[k].stale = true;
-  if (!(isScheduler() && !['Published', 'PD review', 'Approved'].includes(S.M[k].status))) return;
-  modal(`<h3 style="margin-top:0">Rebuild ${esc(monthName(k))} now?</h3><p class="small">The new rule only changes the schedule after a rebuild. Locked cells stay as they are.</p>
-    <div class="row" style="gap:8px"><button class="btn primary" id="rbNow">Rebuild now</button><button class="btn" data-close>Later</button></div>`,
-    (ov, close) => { ov.querySelector('#rbNow').onclick = () => { close(); generate(true, k, `${monthName(k)} rebuilt to include the change. All hard rules met.`); }; });
+// Accepting a request rebuilds on its own (no popup). Several accepts in a row → one rebuild a couple of seconds after the last.
+const rebuildTimers = {};
+function autoRebuild(k, what) {
+  what = what || 'Request accepted'; const st = S.M[k]; st.stale = true;
+  if (!isScheduler()) return toast(S.role === 'Program Director' ? `${what}. It goes into the schedule when the schedulers rebuild (send it back and it’s done for them).` : what + '.');
+  if (['Published', 'PD review', 'Approved'].includes(st.status)) return toast(`${what}. ${monthName(k)} is ${st.status === 'Published' ? 'published' : st.status === 'PD review' ? 'with the PD' : 'approved'}, so it wasn’t rebuilt: reopen the month to apply it.`);
+  if (!st.A) return toast(`${what}. It’ll be in ${monthName(k)} when the schedule is built.`);
+  toast(`${what} — updating the schedule…`); clearTimeout(rebuildTimers[k]);
+  rebuildTimers[k] = setTimeout(() => generate(true, k, `${what} — schedule updated.`), 2500);
 }
 function showImprove(x) {
   const k = x.month || S.month, RB0 = rbFor(k), [y, m] = ym(k), nd = new Date(y, m, 0).getDate(), first = new Date(y, m - 1, 1).getDay(), hol = HOLNAMES[k] || {};
@@ -715,7 +718,7 @@ function pdNotesPanel(st) { const L = pdNotes(st).map(l => Object.assign({ at: l
   return `<div class="panel pdnotes"><h3>PD comments (${L.length})</h3><ul class="issues">${L.map((x, i) => `<li class="${x.kind === 'Sent back' ? 'soft' : 'ok'} small"><b>${x.kind}${i === 0 ? ' (latest)' : ''}:</b> “${esc(x.note)}” <span class="muted">· ${new Date(x.at).toLocaleString()}</span></li>`).join('')}</ul></div>`; }
 function pdBanner(st) { if (!(isScheduler() && st.status === 'Scheduler review')) return ''; const l = pdNotes(st).map(pdNoteText).find(x => x && x.kind === 'Sent back' && x.note); if (!l) return '';
   const un = unmetRequests(S.month).filter(u => u.pd), hasPd = cons(S.month).some(c => c.source === 'pd'), attached = /Requests \(already accepted\)/.test(l.note) || S.requests.some(r => r.month_key === S.month && r.source === 'pd' && /send-back comment/.test(r.note || '')), comment = l.note.split(' · Requests (already accepted)')[0];
-  return `<div class="banner pdbanner"><b>The PD sent this back:</b> “${esc(comment)}” <a href="#approval">All PD comments</a>${un.length ? `<div style="margin-top:6px">Her requests are already accepted but not in the schedule yet: <b>${esc(un.map(u => u.what).join('; '))}</b>. <button class="btn primary" id="pdRebuild" style="margin-left:6px">Rebuild with the PD’s requests</button></div>` : hasPd && attached ? '<div style="margin-top:6px">✓ The PD’s requests are in the schedule. Send it back to her when you’re ready.</div>' : ''}${!attached ? `<div style="margin-top:6px">She didn’t attach specific requests. <button class="btn" id="pdRead" data-note="${esc(comment)}">Read her comment with Claude</button></div>` : ''}</div>`; }
+  return `<div class="banner pdbanner"><b>The PD sent this back:</b> “${esc(comment)}” <a href="#approval">All PD comments</a>${un.length ? `<div style="margin-top:6px">Her requests are already accepted but not in the schedule yet: <b>${esc(un.map(u => u.what).join('; '))}</b>. <button class="btn primary" id="pdRebuild" style="margin-left:6px">Rebuild with the PD’s requests</button></div>` : hasPd && attached ? '<div style="margin-top:6px">✓ The PD’s requests are in the schedule. <a href="#approval">Send it to her again →</a></div>' : ''}${!attached ? `<div style="margin-top:6px">She didn’t attach specific requests. <button class="btn" id="pdRead" data-note="${esc(comment)}">Read her comment with Claude</button></div>` : ''}</div>`; }
 function viewApproval() {
   const st = cur(), steps = ['Draft', 'Scheduler review', 'PD review', 'Approved', 'Published'], idx = Math.max(0, steps.indexOf(st.status)), r = S.role, previewing = roleKey(S.role) !== S.realRole;
   let actions = '';
@@ -728,6 +731,8 @@ function viewApproval() {
   ${previewing && adminView() ? `<div class="banner">Preview: these are the ${esc(roleName())}'s buttons, shown for reference. Only a real ${esc(roleName())} account can press them (the database checks). To test the PD steps, add a test account with the Program director role on People and sign in as it in a private window.</div>` : ''}
   ${!adminView() ? `<p class="small muted">Where this month's schedule is in the approval process. You'll see it on the Schedule tab once it's published.</p>` : `<div class="panel"><div class="row actions ${previewing ? 'preview' : ''}">${actions || `<span class="muted small">Nothing for the ${esc(roleName())} to do at this stage.</span>`}<span class="spacer"></span><button class="btn" id="copyTxt" ${st.A ? '' : 'disabled'}>Copy schedule as text</button></div></div>
   ${adminView() ? pdNotesPanel(st) : ''}
+  ${S.role === 'Program Director' && ['PD review', 'Approved', 'Published'].includes(st.status) ? (() => { const n = Object.keys(S.att[S.month] || {}).length, nd = ndays(S.month);
+    return `<details class="panel attopt"${S.attOpen ? ' open' : ''}><summary><b>Attendings (optional)</b> <span class="small muted">· ${n ? `${n} of ${nd} days filled` : 'none yet'} · You can approve without them and add them any time, even after it’s published. Everyone sees them as soon as they’re saved.</span></summary>${attendingsPanel(S.month)}</details>`; })() : ''}
   <div class="grid2"><div class="panel"><h3>Versions</h3>${st.versions.length ? `<div class="tablewrap"><table><thead><tr><th>Version</th><th>Saved</th><th>Status</th><th class="n">Changed days</th><th></th></tr></thead><tbody>${st.versions.slice().reverse().map(v => `<tr><td>v${v.n}</td><td>${new Date(v.at).toLocaleString()}</td><td>${esc(v.status)}</td><td class="n">${v.changed == null ? '—' : v.changed}</td><td>${canEdit() ? `<button class="btn" data-restore="${v.n}" style="padding:1px 8px">Restore</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">No saved versions yet.</p>'}</div>
   <div class="panel"><h3>Activity</h3><ul class="issues">${st.log.slice(-14).reverse().map(l => `<li class="ok small"><b>${esc(l.role)}</b> ${esc(l.text)} <span class="muted">· ${new Date(l.at).toLocaleString()}</span></li>`).join('') || '<li class="ok small">No activity yet.</li>'}</ul></div></div>`}`;
 }
@@ -871,7 +876,7 @@ async function approveSwap(id) {
   st.A[x.day_a - 1][x.slot] = x.target; st.A[x.day_b - 1][x.slot] = x.requester; st.locks[x.day_a + '|' + x.slot] = x.target; st.locks[x.day_b + '|' + x.slot] = x.requester;
   logEvent(k, `Swap approved: ${x.requester} ${dateLabel(k, x.day_a)} ⇄ ${x.target} ${dateLabel(k, x.day_b)} (asked by ${x.requester}, agreed by ${x.target})`);
   if (st.status === 'Published') saveVersion('Revised (swap)'); save(k);
-  await sb.from('swaps').update({ status: 'approved', decided_by: me.id, decided_at: new Date().toISOString() }).eq('id', id); await loadSwaps(); render(); toast('Swap approved. Both residents will see it at their next sign-in.');
+  await sb.from('swaps').update({ status: 'approved', decided_by: me.id, decided_at: new Date().toISOString() }).eq('id', id); await loadSwaps(); render(); toast(st.status === 'Published' ? 'Swap approved — schedule updated for everyone.' : 'Swap approved — the draft is updated; it goes out when you publish.');
 }
 // calendar popups for requests and swaps under review
 function requestCal(r) {
@@ -971,7 +976,7 @@ function viewPeople() {
   return `<div class="row"><h2>People</h2><span class="muted small">Admins add people by name and email. Each person picks their own username and password from the link they get.</span></div>
   ${peopleMsg ? `<div class="banner">${esc(peopleMsg)}</div>` : ''}
   <div class="panel"><div class="tablewrap"><table class="ptable"><thead><tr><th>Person</th><th>Roster name</th><th>Role</th><th>Admin</th><th>Active</th><th title="Signs in to a private practice copy only; can't touch real data">Practice only</th><th></th></tr></thead><tbody>
-  ${PEOPLE.map(p => `<tr><td><b>${esc(p.display_name)}</b> <button class="linkish small" data-pname="${p.id}" title="Fix the name" aria-label="Edit ${esc(p.display_name)}'s name">Edit</button><div class="small muted">${p.username ? '@' + esc(p.username) : 'username not picked yet'} · ${/@no-email\.example\.com$/.test(p.email || '') ? 'no email' : esc(p.email || '')}${p.confirmed ? '' : ' <span class="pill warn">no password yet</span>'}</div></td><td><select class="f" data-proster="${p.id}" aria-label="Roster name for ${esc(p.display_name)}"><option value="">—</option>${ROSTER_NAMES().map(n => `<option ${n === p.roster_name ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></td>
+  ${PEOPLE.map(p => `<tr><td><b>${esc(p.display_name)}</b> <button class="linkish small" data-pname="${p.id}" title="Fix the name" aria-label="Edit ${esc(p.display_name)}'s name">Edit</button><div class="small muted">${p.username ? '@' + esc(p.username) : 'username not picked yet'} · ${/@no-email\.example\.com$/.test(p.email || '') ? 'no email' : esc(p.email || '')}${p.confirmed ? '' : ` <span class="pill warn">setup not finished${p.has_password ? '' : ' (no password yet)'}</span>`}</div></td><td><select class="f" data-proster="${p.id}" aria-label="Roster name for ${esc(p.display_name)}"><option value="">—</option>${ROSTER_NAMES().map(n => `<option ${n === p.roster_name ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></td>
     <td><select class="f" data-prole="${p.id}" ${p.id === me.id ? 'disabled' : ''} aria-label="Role for ${esc(p.display_name)}">${ROLES.map(([v, l]) => `<option value="${v}" ${v === p.role ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
     <td><input type="checkbox" data-padmin="${p.id}" ${p.is_admin ? 'checked' : ''} ${p.id === me.id || p.role !== 'resident' ? 'disabled' : ''} aria-label="Admin" title="${p.role !== 'resident' ? 'Schedulers, chiefs and the PD are always admins' : ''}"></td>
     <td><input type="checkbox" data-pactive="${p.id}" ${p.active ? 'checked' : ''} ${p.id === me.id ? 'disabled' : ''} aria-label="Active"></td>
@@ -1097,12 +1102,13 @@ function render() {
   const pv = $('#previewNote'); if (pv) pv.hidden = !(S.isAdmin && roleKey(S.role) !== S.realRole);
   document.querySelectorAll('nav.tabs a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + r ? 'page' : 'false'));
   if (cur().A && !['schedule', 'dashboard'].includes(r)) evaluateNow();
-  $('#main').innerHTML = VIEWS[r](); wire(); highlightMe($('#main'));
+  $('#main').innerHTML = (r !== 'schedule' ? pdBanner(cur()) : '') + VIEWS[r](); wire(); highlightMe($('#main'));
   if (r === 'schedule' && !cur().A && isScheduler() && !cur()._auto) { cur()._auto = true; generate(false); }
 }
 function wire() {
   const st = cur(), k = S.month;
   wirePeople();
+  { const ao = document.querySelector('details.attopt'); if (ao) ao.ontoggle = () => { S.attOpen = ao.open; }; }
   const on = (sel, f) => { const el = $(sel); if (el) el.onclick = f; };
   const mt = $('#mineT'); if (mt) mt.onchange = () => { MINE = mt.checked; try { localStorage.setItem('gs-mine', MINE ? '1' : '0'); } catch (e) {} render(); };
   document.querySelectorAll('[data-jump]').forEach(el => el.onclick = e => { e.preventDefault(); const t = document.getElementById(el.dataset.jump); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
@@ -1136,8 +1142,8 @@ function wire() {
   const notes = $('#notes'); if (notes) notes.oninput = () => { S.notes[k] = notes.value; saveNotes(k); };
   document.querySelectorAll('[data-qcal]').forEach(b => b.onclick = () => requestCal(S.requests.find(x => x.id === +b.dataset.qcal)));
   document.querySelectorAll('[data-swcal]').forEach(b => b.onclick = () => swapCal(S.swaps.find(x => x.id === +b.dataset.swcal)));
-  document.querySelectorAll('[data-qacc]').forEach(b => b.onclick = async () => { const r = S.requests.find(x => x.id === +b.dataset.qacc); await setRequest(r.id, { status: 'accepted', decided_by: me.id, decided_at: new Date().toISOString(), reason: '' }); logEvent(k, `Accepted ${r.resident}'s request`); render(); askRebuild(r.month_key); });
-  document.querySelectorAll('[data-qden]').forEach(b => b.onclick = async () => { const r = S.requests.find(x => x.id === +b.dataset.qden); const why = (document.querySelector(`[data-qwhy="${r.id}"]`) || {}).value || ''; await setRequest(r.id, { status: 'denied', decided_by: me.id, decided_at: new Date().toISOString(), reason: why.trim() }); logEvent(k, `Denied ${r.resident}'s request`); render(); });
+  document.querySelectorAll('[data-qacc]').forEach(b => b.onclick = async () => { const r = S.requests.find(x => x.id === +b.dataset.qacc); await setRequest(r.id, { status: 'accepted', decided_by: me.id, decided_at: new Date().toISOString(), reason: '' }); logEvent(k, `Accepted ${r.resident}'s request`); render(); autoRebuild(r.month_key, 'Request accepted'); });
+  document.querySelectorAll('[data-qden]').forEach(b => b.onclick = async () => { const r = S.requests.find(x => x.id === +b.dataset.qden); const why = (document.querySelector(`[data-qwhy="${r.id}"]`) || {}).value || ''; await setRequest(r.id, { status: 'denied', decided_by: me.id, decided_at: new Date().toISOString(), reason: why.trim() }); logEvent(k, `Denied ${r.resident}'s request`); render(); toast('Request denied, schedule unchanged.'); });
   const swUpd = async (id, patch, msg) => { const { error } = await sb.from('swaps').update(patch).eq('id', id); if (error) return toast('Not saved: ' + error.message); await loadSwaps(); render(); if (msg) toast(msg); };
   document.querySelectorAll('[data-swyes]').forEach(b => b.onclick = () => swUpd(+b.dataset.swyes, { status: 'agreed', target_reason: '' }, 'Agreed. It goes to the schedulers to approve.'));
   document.querySelectorAll('[data-swno]').forEach(b => b.onclick = () => swUpd(+b.dataset.swno, { status: 'declined', target_reason: ((document.querySelector(`[data-swwhy="${b.dataset.swno}"]`) || {}).value || '').trim() }, 'Declined. They’ll be told next time they sign in.'));
@@ -1156,7 +1162,7 @@ function wire() {
       if (r.type) $('#qType').value = r.type; if (Array.isArray(r.days)) $('#qDays').value = r.days.filter(d => d >= 1 && d <= ndays(mk)).join(', '); if (r.note || r.reason) $('#qNote').value = r.note || r.reason; toast(`Filled in for ${who}. Check it, then send.`); }
     catch (e) { toast('Claude couldn’t read that: ' + ((e && e.message) || 'error')); }
     btn.disabled = false; btn.textContent = 'Fill in with Claude'; });
-  document.querySelectorAll('[data-acc]').forEach(b => b.onclick = async () => { const c = S.proposals.splice(+b.dataset.acc, 1)[0]; delete c.problem; await addRequest({ month_key: k, resident: c.name, type: c.type, days: c.days, note: c.reason || '', status: 'accepted', source: S.role === 'Program Director' ? 'pd' : 'claude', created_by: me.id, decided_by: me.id, decided_at: new Date().toISOString() }); askRebuild(k); logEvent(k, 'Accepted rule: ' + describe(c)); save(); render(); });
+  document.querySelectorAll('[data-acc]').forEach(b => b.onclick = async () => { const c = S.proposals.splice(+b.dataset.acc, 1)[0]; delete c.problem; await addRequest({ month_key: k, resident: c.name, type: c.type, days: c.days, note: c.reason || '', status: 'accepted', source: S.role === 'Program Director' ? 'pd' : 'claude', created_by: me.id, decided_by: me.id, decided_at: new Date().toISOString() }); logEvent(k, 'Accepted rule: ' + describe(c)); save(); render(); autoRebuild(k, 'Accepted'); });
   document.querySelectorAll('[data-rej]').forEach(b => b.onclick = () => { S.proposals.splice(+b.dataset.rej, 1); render(); });
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { const c = cons(k).find(x => x.id === +b.dataset.rm); if (!c) return; if (c.source === 'resident') await setRequest(c.id, { status: 'denied', reason: 'Removed by a scheduler', decided_by: me.id, decided_at: new Date().toISOString() }); else await dropRequest(c.id); logEvent(k, 'Removed rule: ' + describe(c)); save(); render(); });
   on('#pdRead', async () => { const b = $('#pdRead'), note = b.dataset.note; b.disabled = true; b.textContent = 'Reading…';
@@ -1171,10 +1177,10 @@ function wire() {
       ov.querySelector('#prAdd').onclick = async () => { const pick = res.rules.filter((_, i) => ov.querySelector(`[data-pr="${i}"]`).checked); if (!pick.length) return close(); close();
         for (const r of pick) await addRequest({ month_key: k, resident: r.name, type: r.type, days: r.days, note: 'From the PD’s send-back comment (read by Claude)', status: 'accepted', source: 'pd', created_by: me.id, decided_by: me.id, decided_at: new Date().toISOString() });
         logEvent(k, `Added the PD’s requests from her comment: ${pick.map(r => `${r.name} ${lab[r.type]} ${r.days.map(d => mo + ' ' + d).join(', ')}`).join('; ')}`);
-        generate(true, k, `${monthName(k)} rebuilt with the PD’s requests. All hard rules met.`); }; }); });
-  on('#pdRebuild', () => generate(true, k, `${monthName(k)} rebuilt with the PD’s requests. All hard rules met.`));
+        if (location.hash !== '#schedule') history.replaceState(null, '', '#schedule'); generate(true, k, 'Rebuilt with the PD’s changes — ready to send back.'); }; }); });
+  on('#pdRebuild', () => { if (location.hash !== '#schedule') history.replaceState(null, '', '#schedule'); generate(true, k, 'Rebuilt with the PD’s changes — ready to send back.'); });
   on('#applyNotes', () => generate(true, k, `${monthName(k)} rebuilt with these requests. All hard rules met.`));
-  on('#addManual', async () => { const c = { type: $('#mType').value, name: $('#mName').value, days: parseDays($('#mDays').value, ndays(k)), reason: $('#mWhy').value.trim() }; if (!c.days.length) return toast('Add at least one day, like 16 or 11-13.'); await addRequest({ month_key: k, resident: c.name, type: c.type, days: c.days, note: c.reason, status: 'accepted', source: S.role === 'Program Director' ? 'pd' : 'admin', created_by: me.id, decided_by: me.id, decided_at: new Date().toISOString() }); logEvent(k, 'Added rule: ' + describe(c)); save(); render(); askRebuild(k); });
+  on('#addManual', async () => { const c = { type: $('#mType').value, name: $('#mName').value, days: parseDays($('#mDays').value, ndays(k)), reason: $('#mWhy').value.trim() }; if (!c.days.length) return toast('Add at least one day, like 16 or 11-13.'); await addRequest({ month_key: k, resident: c.name, type: c.type, days: c.days, note: c.reason, status: 'accepted', source: S.role === 'Program Director' ? 'pd' : 'admin', created_by: me.id, decided_by: me.id, decided_at: new Date().toISOString() }); logEvent(k, 'Added rule: ' + describe(c)); save(); render(); autoRebuild(k, 'Added'); });
   document.querySelectorAll('[data-t]').forEach(i => i.onchange = () => { S.rules.targets[i.dataset.t][+i.dataset.i] = Math.max(0, +i.value || 0); save(); });
   const num = (id, kk) => { const el = $(id); if (el) el.onchange = () => { S.rules[kk] = +el.value; save(); }; };
   num('#rCap', 'fellowCap'); num('#rQ2', 'maxQ2Run'); num('#rHrs', 'callHours');

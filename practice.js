@@ -106,12 +106,12 @@
   // ---------- coach ----------
   const STEPS = {
     sched: [
-      { id: 'req', tab: 'notes', t: 'Decide the waiting requests', d: 'Requests tab: five residents asked for things. Accept or deny each one (a denied request needs a reason they’ll see).' },
+      { id: 'req', tab: 'notes', t: 'Decide the waiting requests', d: 'Requests tab: five residents asked for things. Accept or deny each one (a denied request needs a reason they’ll see). Accepting updates the schedule on its own, no rebuild button.' },
       { id: 'inputs', tab: 'inputs', t: 'Look over Inputs', d: 'Rotations, vacations and PGY-5/fellow picks feed the schedule. Fix anything that changed, then come back to Schedule.' },
-      { id: 'build', tab: 'schedule', t: 'Rebuild the schedule', d: 'Schedule tab: “Regenerate around locks” keeps what’s locked and redoes the rest with the accepted requests. Click any name to edit a day by hand.' },
+      { id: 'build', tab: 'schedule', t: 'Look over the schedule', d: 'Schedule tab: the accepted requests are already built in. Click any name to edit a day by hand. If you changed Inputs, “Regenerate around locks” redoes the rest and keeps what’s locked.' },
       { id: 'stats', tab: 'dashboard', t: 'Check Stats', d: 'Look for anyone under or over target, every-other-day calls, and weekend balance. Click an item to see it on a calendar.' },
       { id: 'send', tab: 'approval', t: 'Send it to the PD', d: 'Approval tab: “Send to the PD”. The pretend PD answers in about 10 seconds: approved, or sent back with a note.' },
-      { id: 'approved', tab: 'approval', t: 'Get it approved', d: 'If the PD sent it back, her request is already accepted: hit “Rebuild with the PD’s requests” on the Schedule tab, then send it again. Once approved, move on.' },
+      { id: 'approved', tab: 'approval', t: 'Get it approved', d: 'If the PD sent it back, her request is already accepted: hit “Rebuild with the PD’s requests” in the banner (it shows on every tab), then send it again. Once approved, move on.' },
       { id: 'publish', tab: 'approval', t: 'Publish it', d: 'Approval tab: “Publish”. Residents would now see it. About 10 seconds later, a couple of residents ask to trade calls.' },
       { id: 'swaps', tab: 'notes', t: 'Handle the swap requests', d: 'Requests tab → Swaps: both residents already agreed. Approve or deny (the app shows any rule a swap would break).' }
     ],
@@ -122,10 +122,10 @@
       { id: 'answer', tab: 'notes', t: 'Answer a trade someone asked you for', d: 'Requests tab → Trades: another resident wants one of your calls. Agree or decline. If you agree, a scheduler still has to approve it.' }
     ],
     pd: [
-      { id: 'att', tab: 'inputs', t: 'Enter the attendings (before you approve)', d: 'December is waiting for your review, but attendings come first. Inputs tab → Attendings (top). Use the Fill bar: pick “Trauma AM + PM”, type a name, choose days 1–7, Fill. Do SICU and EGS/TBU the same way. Fill at least a week.' },
-      { id: 'cal', tab: 'schedule', t: 'See them on the calendar', d: 'Schedule tab: attendings now show under each day, for everyone, and on the PDF.' },
       { id: 'open', tab: 'approval', t: 'Open the schedule you were sent', d: 'Approval tab: the schedulers sent December for your review. Look over the calendar on the Schedule tab too.' },
-      { id: 'decide', tab: 'approval', t: 'Approve it, or send it back', d: 'Try “Send back with changes”: write a comment like “Can [a resident] be off the 14th?” and hit Send back. Claude reads it and fills in the request for you to check; requests are accepted automatically. The pretend schedulers return a changed version in about 10 seconds. Then approve.' },
+      { id: 'decide', tab: 'approval', t: 'Approve it, or send it back', d: 'Try “Send back with changes”: write a comment like “Can [a resident] be off the 14th?” and hit Send back. Claude reads it and fills in the request for you to check; requests are accepted automatically. The pretend schedulers return a changed version in about 10 seconds. Then approve. You don’t need attendings to approve.' },
+      { id: 'att', tab: 'approval', t: 'Add attendings (optional, any time)', d: 'Approval tab → “Attendings (optional)”, or Inputs tab. Use the Fill bar: pick “Trauma AM + PM”, type a name, choose days 1–7, Fill. Do SICU and EGS/TBU the same way. Works after publishing too: everyone sees them as soon as they’re saved, no rebuild.' },
+      { id: 'cal', tab: 'schedule', t: 'See them on the calendar', d: 'Schedule tab: attendings show under each day, for everyone, and on the PDF.' },
       { id: 'req', tab: 'notes', t: 'Make a request (yours are always honored)', d: 'Requests tab → “Add a rule by hand”: give anyone a day off, block a day, or protect an event, for a resident or for yourself. Anything you add is always honored, and the schedulers see it marked “PD”. Try one, e.g. a resident off on Dec 18.' },
       { id: 'stats', tab: 'dashboard', t: 'Look at Stats', d: 'This month and Year to date. Hover any number or bar for details.' },
       { id: 'rules', tab: 'rules', t: 'Rules', d: 'You can change any setting here (targets, limits, two-person exceptions). Every rule is written out in plain English below.' },
@@ -157,7 +157,7 @@
                   fake.bot('months', 'update', r => r.key === '2026-12', { status: 'Scheduler review' });
                   fake.bot('requests', 'insert', { month_key: '2026-12', resident: n, type: 'off', days: [d], note: 'PD, with send-back', status: 'accepted', source: 'pd', reason: '', created_by: 'ppd', decided_by: 'ppd', decided_at: now() });
                   fake.bot('activity_log', 'insert', { user_id: 'ppd', month_key: '2026-12', text: `Program Director (PD): Sent back: Can ${n} be off on Dec ${d}? Family thing. Otherwise looks good. · Requests (already accepted): ${n} off Dec ${d}` });
-                  msg('The PD sent it back', `“Can <b>${n}</b> be off on <b>Dec ${d}</b>? Family thing. Otherwise looks good.”<br><br>Her request is already accepted for you. On the Schedule tab, hit <b>Rebuild with the PD’s requests</b> in the yellow banner, then send it to her again. Her comment stays there and under “PD comments” on Approval.`);
+                  msg('The PD sent it back', `“Can <b>${n}</b> be off on <b>Dec ${d}</b>? Family thing. Otherwise looks good.”<br><br>Her request is already accepted for you. Hit <b>Rebuild with the PD’s requests</b> in the banner at the top of any tab, then send it to her again. Her comment stays there and under “PD comments” on Approval.`);
                 } else { fake.bot('months', 'update', r => r.key === '2026-12', { status: 'Approved' }); fake.bot('activity_log', 'insert', { user_id: 'ppd', month_key: '2026-12', text: 'Program Director (PD): PD approved; sent to schedulers to publish: Looks great, thanks.' }); msg('The PD approved it', 'Go to the Approval tab and publish it when you’re ready.'); }
               }, BOT_DELAY); }
             if (kind === 'sched' && m.status === 'Approved') done.add('approved');
@@ -165,7 +165,7 @@
               if (!st.swapsMade) { st.swapsMade = true; setTimeout(() => makeSwaps(), BOT_DELAY); } }
             if (kind === 'pd' && m.status === 'Scheduler review' && !st.revised) { done.add('decide-wait'); st.revised = true; setTimeout(() => reviseForPD(), BOT_DELAY); }
             if (kind === 'pd' && (m.status === 'Approved' || m.status === 'Published')) { done.add('decide');
-              if (m.status === 'Approved') setTimeout(() => { fake.bot('months', 'update', r => r.key === '2026-12', { status: 'Published' }); msg('The schedulers published it', 'Residents can now see December, attendings included.'); }, BOT_DELAY); }
+              if (m.status === 'Approved') setTimeout(() => { fake.bot('months', 'update', r => r.key === '2026-12', { status: 'Published' }); msg('The schedulers published it', 'Residents can now see December. Attendings you add now show up for them right away.'); }, BOT_DELAY); }
           });
           if (t === 'requests' && op === 'insert' && kind === 'pd' && rows.some(r => r.source === 'pd')) done.add('req');
           if (kind === 'res' && t === 'requests' && op === 'insert') { done.add('req'); rows.forEach(r => setTimeout(() => {
@@ -277,7 +277,7 @@
       setTimeout(() => msg(`Welcome to practice, ${String(profile.display_name || '').split(' ')[0]}`, kind === 'res'
         ? `This is a private practice copy: try anything, nothing is saved or seen by anyone. December is published. The checklist (${where}) shows you how to find your calls, ask for a day off, and trade calls. Pretend residents and schedulers answer in about 10 seconds.`
         : kind === 'pd'
-        ? `This is a private practice copy: try anything, nothing is saved or seen by anyone. The schedulers just sent you December. The checklist (${where}) walks you through entering the month’s attendings, then approving it and making requests.`
+        ? `This is a private practice copy: try anything, nothing is saved or seen by anyone. The schedulers just sent you December. The checklist (${where}) walks you through approving it (or sending it back), adding attendings if you want, and making requests.`
         : `This is a private practice copy: try anything, nothing is saved or seen by anyone. Five residents have sent requests for December. The checklist (${where}) walks you through building, sending to the PD, publishing and handling swaps. Pretend people answer in about 10 seconds.`), 600);
       // practice always works on December, even after the real December has gone into history
       const pref = clone(ref); if (pref.data && pref.data.history) delete pref.data.history['2026-12']; if (pref.backtest) delete pref.backtest['12'];
