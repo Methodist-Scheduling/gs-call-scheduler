@@ -8,6 +8,6 @@ declare m int; p int;
 begin
   update public.keepalive set at = now(), n = n + 1 where id = 1;
   select count(*) into m from public.months; select count(*) into p from public.profiles;
-  return 'ok ' || m || ' months, ' || p || ' accounts';
+  return 'ok'; -- reads the tables above but never returns what's in them (anyone with the public key can call this)
 end $$;
 grant execute on function public.ping() to anon, authenticated;
