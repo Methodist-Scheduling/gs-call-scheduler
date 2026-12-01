@@ -108,9 +108,10 @@ function checkRounding(k, A, drafts, tag) {
     else if (p.vacAll.has(d)) vacWk.push(`${mn} ${d}: ${base(n)}${[A[d - 1].U, A[d - 1].M, A[d - 1].I].includes(base(n)) ? ' (on call that day)' : r.callers.includes(base(n)) ? ' (on call that weekend)' : ' (pulled in)'}`); })));
   check(`${tag} nobody rounds on a vacation weekday or while on leave`, away.length === 0, [...new Set(away)].slice(0, 6).join(' | '));
   check(`${tag} nobody rounds on a weekend inside their vacation week (S4)`, vacWk.length === 0, [...new Set(vacWk)].slice(0, 6).join(' | '));
-  // HD5: one team per holiday, made only of that holiday's callers
+  // HD5: one team per holiday, made only of that holiday's callers (including the team's first night, Wed Dec 23/30)
   const hrecs = recs.filter(r => r.holiday), out = [];
-  hrecs.forEach(r => { const ds = daysOf(r), pool = new Set(ds.flatMap(d => [A[d - 1].U, A[d - 1].M, A[d - 1].I]).filter(Boolean));
+  const eve = P.input.holidayEve || [];
+  hrecs.forEach(r => { const ds0 = daysOf(r), ds = eve.includes(ds0[0] - 1) ? [ds0[0] - 1, ...ds0] : ds0, pool = new Set(ds.flatMap(d => [A[d - 1].U, A[d - 1].M, A[d - 1].I]).filter(Boolean));
     Object.values(r.blocks).flat().forEach(n => { if (!pool.has(base(n))) out.push(`${lab(r)}: ${base(n)}`); }); });
   check(`${tag} holiday rounders all come from that holiday's call pool (HD5)`, out.length === 0, out.join(' | '));
   const split = hol.filter((d, i) => i > 0 && hol[i - 1] === d - 1 && rb[d] !== rb[d - 1]).map(d => `${mn} ${d - 1}/${d}`);
@@ -145,7 +146,7 @@ for (let s = 1; s <= SEEDS; s++) {
   const dec = build('2026-12', {}, 1000 * s + 7); checkCalls('2026-12', dec, {}, `Dec #${s}:`); const rd = checkRounding('2026-12', dec, {}, `Dec #${s}:`);
   const realDec = !!DATA.history['2026-12'], jd = realDec ? {} : { '2026-12': dec }; // once December is real, January builds on the real one
   const jan = build('2027-01', jd, 2000 * s + 11); checkCalls('2027-01', jan, jd, `Jan #${s}:`); const rj = checkRounding('2027-01', jan, jd, `Jan #${s}:`);
-  // the New Year holiday runs Dec 30–Jan 3: December's team and January's team should be the same people on the same services
+  // the New Year holiday runs Dec 31–Jan 3 (its team starts on call Dec 30): December's team and January's team should be the same people on the same services
   const a = realDec ? { blocks: DATA.history['2026-12'].find(x => x.d === 31).round } : rd.rb[31], b = rj.rb[1];
   if (a && b) { const diff = Object.keys(a.blocks).filter(k => JSON.stringify(a.blocks[k].map(base).sort()) !== JSON.stringify(b.blocks[k].map(base).sort()));
     check(`New Year #${s}: the Dec 30–31 team and the Jan 1–3 team match`, diff.length === 0, diff.map(k => `${k}: Dec ${a.blocks[k].map(base).join('/') || '-'} vs Jan ${b.blocks[k].map(base).join('/') || '-'}`).join(' | ')); }

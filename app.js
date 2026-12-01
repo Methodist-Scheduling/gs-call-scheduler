@@ -5,7 +5,7 @@ const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const KEYS = Object.keys(DATA.rotations).filter(k => k >= '2026-12' && !DATA.history[k]).sort(); // months already done (in history) aren't built here
-const HOLNAMES = { '2026-12': { 24: 'Christmas Eve', 25: 'Christmas Day', 26: 'Christmas', 27: 'Christmas', 30: 'New Year', 31: 'New Year’s Eve' }, '2027-01': { 1: 'New Year’s Day', 2: 'New Year', 3: 'New Year' } };
+const HOLNAMES = { '2026-12': { 24: 'Christmas Eve', 25: 'Christmas Day', 26: 'Christmas', 27: 'Christmas', 31: 'New Year’s Eve' }, '2027-01': { 1: 'New Year’s Day', 2: 'New Year', 3: 'New Year' } };
 const LEVEL = n => { const p = DATA.pgy[n]; return p === 'F' ? 'Fellow' : 'PGY-' + p; };
 const SLOTNAME = { U: 'Upper level', M: 'Mid level', I: 'Intern' };
 const ROTATIONS = [...new Set(Object.values(DATA.rotations).flatMap(m => Object.values(m).map(r => r.rotation)).concat(['Leave']))].sort();
@@ -265,7 +265,7 @@ function rbFor(k) {
     const [y, m] = ym(k), P = E.prepare(st ? buildInput(k) : B.buildInput(dataWithDrafts(k), y, m, 'draft'));
     const rb = st ? getRB(k, P) : E.roundingBlocks(P, A, B.HOLIDAYS[k] || []); RBC[k] = { sig, rb }; return rb; } catch (e) { return null; }
 }
-// a holiday that runs past the end of the month (New Year: Dec 30–Jan 3) keeps the same team into the next month
+// a holiday that runs past the end of the month (New Year: Dec 31–Jan 3) keeps the same team into the next month
 function holidayCarry(k) { const [y, m] = ym(k), nd = ndays(k); if (!(B.HOLIDAYS[k] || []).includes(nd)) return null;
   const dt = new Date(y, m, 1), nk = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`, nh = B.HOLIDAYS[nk] || [], days = [];
   for (let d = 1; nh.includes(d); d++) days.push(d); return days.length ? { nk, days } : null; }

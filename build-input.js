@@ -1,6 +1,8 @@
 // Builds engine inputs from the history/roster data file (shared by backtest + app).
 (function (root) {
-  const HOLIDAYS = { '2026-07': [3], '2026-09': [7], '2026-11': [26, 27, 28, 29], '2026-12': [24, 25, 26, 27, 30, 31], '2027-01': [1, 2, 3] };
+  const HOLIDAYS = { '2026-07': [3], '2026-09': [7], '2026-11': [26, 27, 28, 29], '2026-12': [24, 25, 26, 27, 31], '2027-01': [1, 2, 3] }; // Christmas and New Year off Thu–Sun
+  // each holiday team's first call night (Wed): not a holiday (no holiday rounding, not counted as a holiday call), but that trio rounds with the holiday team
+  const HOLIDAY_EVE = { '2026-12': [23, 30] };
   const LEAVE = {}; // leave dates live in the database (settings.people); this is only used by the offline backtest
   const key = (y, m) => `${y}-${String(m).padStart(2, '0')}`;
   function ndays(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
@@ -48,7 +50,7 @@
     }).filter(p => p.pgy !== undefined);
     const ytd = ytdBefore(data, k);
     people.forEach(p => p.ytd = ytd[p.name] || { wk: 0, two: 0, calls: 0, hol: 0 });
-    const input = { year: y, month: m, people, prior: priorCalls(data, y, m), holidays: HOLIDAYS[k] || [], locks: [], requests: [], protected: [], colorectalDays: [], twoPersonOK: [] };
+    const input = { year: y, month: m, people, prior: priorCalls(data, y, m), holidays: HOLIDAYS[k] || [], holidayEve: HOLIDAY_EVE[k] || [], locks: [], requests: [], protected: [], colorectalDays: [], twoPersonOK: [] };
     if (mode === 'backtest') {
       const A = actualAssign(data, k);
       A.forEach((a, i) => { const d = i + 1; ['I', 'M', 'U'].forEach(s => { const n = a[s]; if (!n) return; const pg = data.pgy[n]; if (pg === 5 || pg === 'F' || input.holidays.includes(d)) input.locks.push({ day: d, slot: s, name: n }); }); if (!a.M && (input.holidays.includes(d) || [5].includes(data.pgy[a.U]))) { input.locks.push({ day: d, slot: 'M', name: null }); input.twoPersonOK.push(d); } });
@@ -57,6 +59,6 @@
     }
     return Object.assign(input, extra);
   }
-  root.BuildInput = { buildInput, actualAssign, HOLIDAYS, key, ndays, slotOf };
+  root.BuildInput = { buildInput, actualAssign, HOLIDAYS, HOLIDAY_EVE, key, ndays, slotOf };
   if (typeof module !== 'undefined') module.exports = root.BuildInput;
 })(typeof window !== 'undefined' ? window : globalThis);
