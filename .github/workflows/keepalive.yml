@@ -22,9 +22,11 @@ jobs:
           done
           echo "Database did not answer (paused or down)"; exit 1
       - name: Sign-in service
-        run: curl -sf -m 30 "$SB/auth/v1/health" -H "apikey: $KEY"
+        run: |
+          curl -sf -m 30 "$SB/auth/v1/health" -H "apikey: $KEY"
       - name: Website
-        run: curl -sf -m 30 -o /dev/null https://gs-call-scheduler.vercel.app/
+        run: |
+          curl -sf -m 30 -o /dev/null https://gs-call-scheduler.vercel.app/
       - name: Open an issue if anything failed
         if: failure()
         env: { GH_TOKEN: '${{ github.token }}' }
