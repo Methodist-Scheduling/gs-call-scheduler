@@ -1,11 +1,36 @@
 name: keep database awake
+# Supabase pauses free projects after 7 days of "inactivity". A light ping twice a week wasn't enough (paused Nov 24),
+# so this runs every day, does real database work (read + write), checks sign-in, and opens an issue assigned to
+# the owner if anything fails, so a pause is noticed the same day.
 on:
-  schedule: [{ cron: '17 14 * * 1,4' }]   # Mon and Thu, ~9 AM Central
+  schedule: [{ cron: '23 13 * * *' }]   # daily, ~7 AM Central
   workflow_dispatch: {}
+permissions:
+  issues: write
+env:
+  SB: https://nyrrvsczagaegboqrvum.supabase.co
+  KEY: sb_publishable_Y-t_gu9X4NWAYKBHb7w6Og_9cSmOGh9
 jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - run: |
-          curl -sf -X POST "https://nyrrvsczagaegboqrvum.supabase.co/rest/v1/rpc/ping" \
-            -H "apikey: sb_publishable_Y-t_gu9X4NWAYKBHb7w6Og_9cSmOGh9" -H "Content-Type: application/json" -d '{}'
+      - name: Database read + write
+        run: |
+          for i in 1 2 3; do
+            out=$(curl -sf -m 30 -X POST "$SB/rest/v1/rpc/ping" -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}') && { echo "$out"; exit 0; }
+            sleep 20
+          done
+          echo "Database did not answer (paused or down)"; exit 1
+      - name: Sign-in service
+        run: curl -sf -m 30 "$SB/auth/v1/health" -H "apikey: $KEY"
+      - name: Website
+        run: curl -sf -m 30 -o /dev/null https://gs-call-scheduler.vercel.app/
+      - name: Open an issue if anything failed
+        if: failure()
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "Scheduler is down in:title" --json number --jq 'length')
+          if [ "$open" = "0" ]; then
+            gh issue create -R "$GITHUB_REPOSITORY" --assignee sotovict --title "Scheduler is down: keep-awake check failed" \
+              --body "The daily check failed on $(date -u +%F). Supabase may have paused the project. Restore it from the Supabase dashboard (project gs-call-scheduler), then close this issue. Run log: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi
