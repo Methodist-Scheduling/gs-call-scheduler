@@ -5,7 +5,8 @@ const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const KEYS = Object.keys(DATA.rotations).filter(k => k >= '2026-12' && !DATA.history[k]).sort(); // months already done (in history) aren't built here
-const HOLNAMES = { '2026-12': { 24: 'Christmas Eve', 25: 'Christmas Day', 26: 'Christmas', 27: 'Christmas', 31: 'New Year’s Eve' }, '2027-01': { 1: 'New Year’s Day', 2: 'New Year', 3: 'New Year' } };
+// calendar/PDF labels only (Dec 23/30 keep their label even though the holiday itself is Thu–Sun)
+const HOLNAMES = { '2026-12': { 23: 'Christmas', 24: 'Christmas Eve', 25: 'Christmas Day', 26: 'Christmas', 27: 'Christmas', 30: 'New Year', 31: 'New Year’s Eve' }, '2027-01': { 1: 'New Year’s Day', 2: 'New Year', 3: 'New Year' } };
 const LEVEL = n => { const p = DATA.pgy[n]; return p === 'F' ? 'Fellow' : 'PGY-' + p; };
 const SLOTNAME = { U: 'Upper level', M: 'Mid level', I: 'Intern' };
 const ROTATIONS = [...new Set(Object.values(DATA.rotations).flatMap(m => Object.values(m).map(r => r.rotation)).concat(['Leave']))].sort();
