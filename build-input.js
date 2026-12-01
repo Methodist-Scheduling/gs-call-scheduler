@@ -1,6 +1,6 @@
 // Builds engine inputs from the history/roster data file (shared by backtest + app).
 (function (root) {
-  const HOLIDAYS = { '2026-07': [3], '2026-09': [7], '2026-11': [26, 27, 28, 29], '2026-12': [23, 24, 25, 26, 27, 30, 31], '2027-01': [1, 2, 3] };
+  const HOLIDAYS = { '2026-07': [3], '2026-09': [7], '2026-11': [26, 27, 28, 29], '2026-12': [24, 25, 26, 27, 30, 31], '2027-01': [1, 2, 3] };
   const LEAVE = {}; // leave dates live in the database (settings.people); this is only used by the offline backtest
   const key = (y, m) => `${y}-${String(m).padStart(2, '0')}`;
   function ndays(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
