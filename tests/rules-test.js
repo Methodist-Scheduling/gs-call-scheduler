@@ -33,6 +33,8 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const APP_RULES = { pgy4MidSlot: false, sameServiceBlocked: false, noTwoPerson: [], fellowCap: 4, maxQ2Run: 3, callHours: 24, targets: { 1: [5, 6], 2: [5, 6], 3: [5, 6], 4: [6, 7], 5: [6, 6], F: [4, 4] } };
 function holidayLocks(k) { const x = PRE.trios.Christmas, n = PRE.trios.NewYear;
   if (k === '2026-12') return [[23, x[0]], [25, x[0]], [27, x[0]], [24, x[1]], [26, x[1]], [30, n[0]], [31, n[1]]];
+  const hd = DATA.history['2026-12'], trio = d => { const c = hd.find(x => x.d === d).call; return [c[2], c[1], c[0]]; };
+  if (k === '2027-01' && hd) return [[1, trio(30)], [3, trio(30)], [2, trio(31)]];
   if (k === '2027-01') return [[1, n[0]], [3, n[0]], [2, n[1]]];
   return []; }
 function inputFor(k, drafts, noCarry) {
@@ -43,7 +45,10 @@ function inputFor(k, drafts, noCarry) {
   holidayLocks(k).forEach(([d, t]) => inp.locks.push({ day: d, slot: 'U', name: t[2] }, { day: d, slot: 'M', name: t[1] }, { day: d, slot: 'I', name: t[0] }));
   inp.lockedSlots = {}; inp.locks.forEach(l => inp.lockedSlots[l.day + l.slot] = l.name);
   // a holiday running over from last month keeps last month's rounding team (same as the app)
-  const pk = Object.keys(drafts || {}).filter(x => x < k).sort().at(-1), hol = B.HOLIDAYS[k] || [];
+  const hol = B.HOLIDAYS[k] || [], [yy0, mm0] = k.split('-').map(Number), prevK = `${mm0 === 1 ? yy0 - 1 : yy0}-${String(mm0 === 1 ? 12 : mm0 - 1).padStart(2, '0')}`;
+  const ph = !noCarry && hol.includes(1) && DATA.history[prevK] && !(drafts || {})[prevK] ? DATA.history[prevK].find(x => x.d === B.ndays(...prevK.split('-').map(Number))) : null;
+  if (ph && ph.round) inp.carryHoliday = JSON.parse(JSON.stringify(ph.round)); // last month is history: carry what was posted
+  const pk = Object.keys(drafts || {}).filter(x => x < k).sort().at(-1);
   if (!noCarry && pk && hol.includes(1)) { const [py, pm] = pk.split('-').map(Number), last = B.ndays(py, pm);
     if ((B.HOLIDAYS[pk] || []).includes(last)) { const r = E.roundingBlocks(E.prepare(inputFor(pk, drafts)), drafts[pk], B.HOLIDAYS[pk])[last]; if (r) inp.carryHoliday = JSON.parse(JSON.stringify(r.blocks)); } }
   return inp;
@@ -136,11 +141,12 @@ section('December 2026, the pre-filled draft');
 const decPre = toObj(PRE.A); checkCalls('2026-12', decPre, {}, 'Dec draft:'); const rDec = checkRounding('2026-12', decPre, {}, 'Dec draft:');
 
 for (let s = 1; s <= SEEDS; s++) {
-  section(`Fresh build #${s}: December, then January on top of it`);
+  section(`Fresh build #${s}: December, then January on top of ${DATA.history['2026-12'] ? 'the real December' : 'it'}`);
   const dec = build('2026-12', {}, 1000 * s + 7); checkCalls('2026-12', dec, {}, `Dec #${s}:`); const rd = checkRounding('2026-12', dec, {}, `Dec #${s}:`);
-  const jan = build('2027-01', { '2026-12': dec }, 2000 * s + 11); checkCalls('2027-01', jan, { '2026-12': dec }, `Jan #${s}:`); const rj = checkRounding('2027-01', jan, { '2026-12': dec }, `Jan #${s}:`);
+  const realDec = !!DATA.history['2026-12'], jd = realDec ? {} : { '2026-12': dec }; // once December is real, January builds on the real one
+  const jan = build('2027-01', jd, 2000 * s + 11); checkCalls('2027-01', jan, jd, `Jan #${s}:`); const rj = checkRounding('2027-01', jan, jd, `Jan #${s}:`);
   // the New Year holiday runs Dec 30–Jan 3: December's team and January's team should be the same people on the same services
-  const a = rd.rb[31], b = rj.rb[1];
+  const a = realDec ? { blocks: DATA.history['2026-12'].find(x => x.d === 31).round } : rd.rb[31], b = rj.rb[1];
   if (a && b) { const diff = Object.keys(a.blocks).filter(k => JSON.stringify(a.blocks[k].map(base).sort()) !== JSON.stringify(b.blocks[k].map(base).sort()));
     check(`New Year #${s}: the Dec 30–31 team and the Jan 1–3 team match`, diff.length === 0, diff.map(k => `${k}: Dec ${a.blocks[k].map(base).join('/') || '-'} vs Jan ${b.blocks[k].map(base).join('/') || '-'}`).join(' | ')); }
 }

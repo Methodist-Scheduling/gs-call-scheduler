@@ -4,7 +4,7 @@ const DATA = CTX.ref.data, BT = CTX.ref.backtest || {}, PRE = CTX.ref.pre;
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const KEYS = Object.keys(DATA.rotations).filter(k => k >= '2026-12').sort();
+const KEYS = Object.keys(DATA.rotations).filter(k => k >= '2026-12' && !DATA.history[k]).sort(); // months already done (in history) aren't built here
 const HOLNAMES = { '2026-12': { 23: 'Christmas', 24: 'Christmas', 25: 'Christmas Day', 26: 'Christmas', 27: 'Christmas', 30: 'New Year', 31: 'New Year’s Eve' }, '2027-01': { 1: 'New Year’s Day', 2: 'New Year', 3: 'New Year' } };
 const LEVEL = n => { const p = DATA.pgy[n]; return p === 'F' ? 'Fellow' : 'PGY-' + p; };
 const SLOTNAME = { U: 'Upper level', M: 'Mid level', I: 'Intern' };
@@ -16,7 +16,7 @@ const iso = (k, d) => k + '-' + String(d).padStart(2, '0');
 
 // ---------- state ----------
 const S = {
-  month: '2026-12', role: ({ scheduler: 'Scheduler', chief: 'Chief', pd: 'Program Director', resident: 'Resident' })[CTX.profile.role], realRole: CTX.profile.role, isAdmin: CTX.profile.is_admin, histMonth: '2026-11', histView: 'actual', proposals: [],
+  month: KEYS[0], role: ({ scheduler: 'Scheduler', chief: 'Chief', pd: 'Program Director', resident: 'Resident' })[CTX.profile.role], realRole: CTX.profile.role, isAdmin: CTX.profile.is_admin, histMonth: '2026-11', histView: 'actual', proposals: [],
   rules: { pgy4MidSlot: false, sameServiceBlocked: false, noTwoPerson: [], fellowCap: 4, maxQ2Run: 3, callHours: 24, targets: { 1: [5, 6], 2: [5, 6], 3: [5, 6], 4: [6, 7], 5: [6, 6], F: [4, 4] } },
   trioSwap: { xmas: false, ny: false },
   people: {}, // leave dates by name (stored in the database, not here)
@@ -29,7 +29,7 @@ function blankMonth(k) {
     notesText: '' };
 }
 KEYS.forEach(k => S.M[k] = blankMonth(k));
-S.M['2026-12'].A = PRE.A.map(([U, M, I]) => ({ U, M, I }));
+if (S.M['2026-12']) S.M['2026-12'].A = PRE.A.map(([U, M, I]) => ({ U, M, I }));
 const cur = () => S.M[S.month];
 let me = { id: CTX.user.id, name: CTX.profile.display_name }, sample = true, downloads = true, applyingRemote = false;
 const existing = new Set();
@@ -55,6 +55,8 @@ function trios() { const t = PRE.trios; return { x: S.trioSwap.xmas ? [t.Christm
 function holidayLocks(k) { // [{day, trio:[I,M,U]}]
   const { x, n } = trios();
   if (k === '2026-12') return [[23, x[0]], [25, x[0]], [27, x[0]], [24, x[1]], [26, x[1]], [30, n[0]], [31, n[1]]];
+  const hd = DATA.history['2026-12'], trio = d => { const c = hd.find(x => x.d === d).call; return [c[2], c[1], c[0]]; };
+  if (k === '2027-01' && hd) return [[1, trio(30)], [3, trio(30)], [2, trio(31)]]; // as actually posted for Dec 30/31
   if (k === '2027-01') return [[1, n[0]], [3, n[0]], [2, n[1]]];
   return [];
 }
@@ -73,9 +75,11 @@ function buildInput(k) {
   Object.entries(st.locks).forEach(([kk, name]) => { const [d, s] = kk.split('|'); if (!inp.locks.some(l => l.day === +d && l.slot === s)) inp.locks.push({ day: +d, slot: s, name: name || null }); });
   inp.rndOverride = st.rndEdit || {};
   { // a holiday running over from last month (New Year) keeps last month's rounding team
-    const pi = KEYS.indexOf(k) - 1, pk = pi >= 0 ? KEYS[pi] : null;
-    if (pk && S.M[pk].A && (B.HOLIDAYS[k] || []).includes(1) && (B.HOLIDAYS[pk] || []).includes(ndays(pk))) {
-      try { const r = E.roundingBlocks(E.prepare(buildInput(pk)), S.M[pk].A, B.HOLIDAYS[pk] || [])[ndays(pk)]; if (r) inp.carryHoliday = JSON.parse(JSON.stringify(r.blocks)); } catch (e) {} } }
+    const [ky, km] = ym(k), pd = new Date(ky, km - 2, 1), pk = `${pd.getFullYear()}-${String(pd.getMonth() + 1).padStart(2, '0')}`;
+    if ((B.HOLIDAYS[k] || []).includes(1) && (B.HOLIDAYS[pk] || []).includes(ndays(pk))) {
+      const h = DATA.history[pk] && DATA.history[pk].find(x => x.d === ndays(pk));
+      if (h && h.round) inp.carryHoliday = JSON.parse(JSON.stringify(h.round)); // as it was actually posted
+      else if (S.M[pk] && S.M[pk].A) { try { const r = E.roundingBlocks(E.prepare(buildInput(pk)), S.M[pk].A, B.HOLIDAYS[pk] || [])[ndays(pk)]; if (r) inp.carryHoliday = JSON.parse(JSON.stringify(r.blocks)); } catch (e) {} } } }
   cons(k).forEach(c => {
     if (c.source === 'pd') { // requests the PD adds are always honored
       if (c.type === 'off') { const p = inp.people.find(p => p.name === c.name); if (p) p.blockDays = (p.blockDays || []).concat(c.days); return; }
@@ -163,11 +167,11 @@ function connect() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'attendings' }, () => { if (attPending) return; loadAtt().then(() => { if (!document.activeElement || !document.activeElement.classList.contains('att-in')) render(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'published' }, () => { if (!S.isAdmin) loadPublished().then(pub => { render(); publishAlerts(pub); }); }).subscribe();
 }
-(CTX.months || []).forEach(adoptMonth);
+(CTX.months || []).filter(m => S.M[m.key]).forEach(adoptMonth);
 adoptSettings(CTX.settings);
 (CTX.versions || []).forEach(v => { const st = S.M[v.month_key]; if (st) st.versions.push({ n: v.n, at: v.created_at, status: v.status, A: v.schedule, changed: v.changed }); });
 (CTX.logs || []).slice().reverse().forEach(l => { const st = S.M[l.month_key]; if (st) st.log.push({ at: l.at, role: '', text: l.text }); });
-if (['scheduler', 'chief'].includes(S.realRole) && !existing.has('2026-12') && S.M['2026-12'].A) save('2026-12');
+if (['scheduler', 'chief'].includes(S.realRole) && S.M['2026-12'] && !existing.has('2026-12') && S.M['2026-12'].A) save('2026-12');
 // backfill the saved rounding copy residents read from
 if (['scheduler', 'chief'].includes(S.realRole)) Object.keys(S.M).forEach(k => { const st = S.M[k]; if (existing.has(k) && st.A && !st.rnd && st.status !== 'PD review') save(k); });
 
@@ -280,8 +284,8 @@ function calendarHTML(A, k, o) {
   const adjDay = (k2, d, edit) => {
     const [y2, m2] = ym(k2), w = E.dow(y2, m2, d), wk = w === 0 || w === 6 || w === 5, st2 = S.M[k2];
     let trio = st2 && st2.A && st2.A[d - 1] ? [['U', st2.A[d - 1].U], ['M', st2.A[d - 1].M], ['I', st2.A[d - 1].I]] : null;
-    if (!trio) { const hl = holidayLocks(k2).find(([x]) => x === d); if (hl) trio = [['U', hl[1][2]], ['M', hl[1][1]], ['I', hl[1][0]]]; } // holiday trios are known before that month is built
     if (!trio && DATA.history[k2]) { const x = DATA.history[k2].find(r => r.d === d); if (x) trio = x.call.map(n => [DATA.pgy[n] === 1 ? 'I' : [2, 3].includes(DATA.pgy[n]) ? 'M' : 'U', n]); }
+    if (!trio && !DATA.history[k2]) { const hl = holidayLocks(k2).find(([x]) => x === d); if (hl) trio = [['U', hl[1][2]], ['M', hl[1][1]], ['I', hl[1][0]]]; } // holiday trios are known before that month is built
     const can = edit && o.click && st2 && st2.A;
     const chips = (trio || []).map(([sl, n]) => n ? `<button class="chip ${sl}" data-k="${k2}" data-d="${d}" data-s="${sl}" ${can ? '' : 'disabled'} title="${esc(n)} · ${LEVEL(n)} · ${esc(monthName(k2))}${can ? ' (click to edit there)' : ''}">${esc(n)}</button>` : (sl === 'M' ? `<button class="chip empty" data-k="${k2}" data-d="${d}" data-s="M" ${can ? '' : 'disabled'}>two-person call</button>` : '')).join('');
     const tag = (HOLNAMES[k2] || {})[d] || '';
@@ -573,7 +577,7 @@ function viewHistory() {
   if (DATA.history[k]) { // schedules from before the app
     const hist = DATA.history[k], bt = BT[m];
     const tags = d => { const x = hist[d - 1]; const t = []; if (hol.includes(d)) t.push('Holiday'); if (x && x.vac.length) t.push('Vac: ' + x.vac.join(', ')); return t.join(' · '); };
-    const MS = [7, 8, 9, 10, 11].filter(i => BT[i]);
+    const MS = Object.keys(BT).map(Number).sort((a, b) => (a < 7 ? a + 12 : a) - (b < 7 ? b + 12 : b));
     const row = (label, key, what) => `<tr><td data-tip="${esc(what)}">${label}</td>${MS.map(i => { const D = btDetail(i), a = D.actual[key], e = D.engine[key];
       const tip = side => { const L = D[side][key + 'L']; return `${label} · ${MONTHS_LONG[i - 1]} ${side === 'actual' ? 'as published' : 'engine version'} (${L.length})${L.length ? ':\n' + L.slice(0, 12).join('\n') + (L.length > 12 ? `\n+${L.length - 12} more (click for all)` : '') : ''}`; };
       return `<td class="n clk" data-tip="${esc(tip('actual'))}" data-btd="${i}|actual|${key}|${esc(label)}">${a}</td><td class="n clk ${e < a ? 'better' : e > a ? 'worse' : ''}" data-tip="${esc(tip('engine'))}" data-btd="${i}|engine|${key}|${esc(label)}">${e < a ? '▼ ' : e > a ? '▲ ' : ''}${e}</td>`; }).join('')}</tr>`;
