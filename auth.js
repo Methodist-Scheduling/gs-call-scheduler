@@ -130,7 +130,7 @@
       document.getElementById('previewWrap').hidden = true;
       document.getElementById('whoName').textContent = `${profile.display_name} · ${({ scheduler: 'Scheduler', chief: 'Chief', pd: 'PD', resident: 'Resident' })[practiceRole] || practiceRole} · practice`;
       const P = window.GSPractice.start({ realSb: sb, user, profile, ref, role: practiceRole, canLeave: !profile.practice_only });
-      window.startScheduler({ sb: P.sb, user, profile: P.profile, ref, settings: null, months: P.months, versions: P.versions, logs: P.logs });
+      window.startScheduler({ sb: P.sb, user, profile: P.profile, ref: P.ref || ref, settings: null, months: P.months, versions: P.versions, logs: P.logs });
       return;
     }
     window.startScheduler({ sb, user, profile, ref, settings: setQ.data, months: monQ.data || [], versions: verQ.data || [], logs: logQ.data || [] });

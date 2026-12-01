@@ -279,7 +279,9 @@
         : kind === 'pd'
         ? `This is a private practice copy: try anything, nothing is saved or seen by anyone. The schedulers just sent you December. The checklist (${where}) walks you through entering the month’s attendings, then approving it and making requests.`
         : `This is a private practice copy: try anything, nothing is saved or seen by anyone. Five residents have sent requests for December. The checklist (${where}) walks you through building, sending to the PD, publishing and handling swaps. Pretend people answer in about 10 seconds.`), 600);
-      return { sb: fake, profile: me, months: clone(T.months), versions: clone(T.versions).map(v => Object.assign({}, v)), logs: clone(T.activity_log) };
+      // practice always works on December, even after the real December has gone into history
+      const pref = clone(ref); if (pref.data && pref.data.history) delete pref.data.history['2026-12']; if (pref.backtest) delete pref.backtest['12'];
+      return { sb: fake, profile: me, ref: pref, months: clone(T.months), versions: clone(T.versions).map(v => Object.assign({}, v)), logs: clone(T.activity_log) };
     }
   };
 })();
